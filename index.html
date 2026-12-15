@@ -97,6 +97,14 @@ body.light-mode .upload-zone:hover, body.light-mode .upload-zone.drag { backgrou
 .stat-card.a .num { color: var(--accent); }
 .stat-card.w .num { color: var(--yellow); }
 .table-wrap { flex: 1; overflow-y: auto; min-height: 0; }
+/* Batch: zona de controles (arriba) + barra arrastrable + tabla de resultados (abajo) */
+#normTop { flex: 0 0 auto; overflow-y: auto; overflow-x: hidden; min-height: 56px; max-height: 50vh; }
+#normSplit { height: 10px; flex-shrink: 0; cursor: row-resize; background: var(--border); position: relative; display: flex; align-items: center; justify-content: center; touch-action: none; }
+#normSplit::before { content: ''; width: 38px; height: 3px; border-radius: 2px; background: var(--muted); }
+#normSplit::after { content: ''; position: absolute; left: 0; right: 0; top: -5px; bottom: -5px; }
+#normSplit:hover, #normSplit.dragging { background: var(--accent); }
+#normSplit:hover::before, #normSplit.dragging::before { background: var(--btn-text); }
+
 table { width: 100%; border-collapse: collapse; font-size: 12px; }
 thead th { background: var(--bg); padding: 7px 10px; text-align: left; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); position: sticky; top: 0; border-bottom: 1px solid var(--border); }
 tbody tr { border-bottom: 1px solid var(--border); cursor: pointer; }
@@ -219,6 +227,7 @@ tbody tr:hover { background: rgba(255,255,255,.03); }
 
     <!-- TAB 3: Normalizar Batch -->
     <div class="tab-pane" id="pane3">
+      <div id="normTop">
       <div style="display:flex;gap:6px;padding:10px 14px 0">
         <button class="btn btn-sec" id="btnUndoNorm" disabled onclick="undoNormalizacion()" style="flex:1">↩️ Deshacer</button>
         <button class="btn btn-sec" id="btnClearNorm" onclick="limpiarNorm()" style="flex:1">✕ Limpiar</button>
@@ -259,6 +268,8 @@ tbody tr:hover { background: rgba(255,255,255,.03); }
           <div class="stat-card"><div class="num" id="normStatPend">—</div><div class="lbl">Pendientes</div></div>
         </div>
       </div>
+      </div>
+      <div id="normSplit" title="Arrastrá para subir o bajar la tabla de resultados (doble clic: restablecer)"></div>
       <div style="padding:6px 14px;flex-shrink:0;display:flex;gap:6px;align-items:center">
         <span style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.1em;color:var(--muted)">Resultados</span>
         <select id="normFiltro" onchange="renderNormTable()" style="display:none;margin-left:auto;background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:3px 8px;font-size:11px">
@@ -451,6 +462,7 @@ let undoInsp=[], undoAsig2=[], undoNorm=[];
 function switchTab(idx) {
   document.querySelectorAll('.tab').forEach((t,i)=>t.classList.toggle('active',i===idx));
   document.querySelectorAll('.tab-pane').forEach((p,i)=>p.classList.toggle('active',i===idx));
+  if (idx === 2 && window.normTopAjustar) window.normTopAjustar();
   setTimeout(()=>map.invalidateSize(),50);
 }
 // Alias para tab 2
@@ -1958,6 +1970,53 @@ function poblarColDirNorm(cols){
   const guess = cols.find(c=>/dir|calle|direcc/i.test(c)) || cols[0];
   if (guess) sel.value = guess;
 }
+
+// ===== Barra para subir/bajar la tabla de resultados del Batch =====
+// Arrastrándola se cambia el alto de la zona de controles (normTop); la tabla ocupa el
+// resto. Se recuerda en localStorage; doble clic la restablece. Sin tocarla, la zona de
+// controles ocupa como máximo la mitad de la pantalla para que la barra siempre se vea.
+(function(){
+  const top = document.getElementById('normTop');
+  const bar = document.getElementById('normSplit');
+  const pane = document.getElementById('pane3');
+  if (!top || !bar || !pane) return;
+  const KEY = 'normTopHeight';
+  const MIN = 56;
+  function limitar(h){
+    const max = pane.clientHeight ? pane.clientHeight - 140 : Infinity; // 0 si la pestaña está oculta
+    return Math.max(MIN, Math.min(h, max));
+  }
+  function ajustar(){ if (top.style.height) top.style.height = limitar(parseInt(top.style.height)) + 'px'; }
+  window.normTopAjustar = ajustar;
+  window.addEventListener('resize', ajustar);
+  try {
+    const g = parseInt(localStorage.getItem(KEY));
+    if (g) { top.style.maxHeight = 'none'; top.style.height = Math.max(MIN, g) + 'px'; }
+  } catch(e) {}
+  let y0 = 0, h0 = 0;
+  bar.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    y0 = e.clientY; h0 = top.getBoundingClientRect().height;
+    top.style.maxHeight = 'none';
+    bar.classList.add('dragging');
+    bar.setPointerCapture(e.pointerId);
+  });
+  bar.addEventListener('pointermove', e => {
+    if (!bar.classList.contains('dragging')) return;
+    top.style.height = limitar(h0 + (e.clientY - y0)) + 'px';
+  });
+  const fin = () => {
+    if (!bar.classList.contains('dragging')) return;
+    bar.classList.remove('dragging');
+    try { localStorage.setItem(KEY, parseInt(top.style.height)); } catch(e) {}
+  };
+  bar.addEventListener('pointerup', fin);
+  bar.addEventListener('pointercancel', fin);
+  bar.addEventListener('dblclick', () => {
+    top.style.height = ''; top.style.maxHeight = '';
+    try { localStorage.removeItem(KEY); } catch(e) {}
+  });
+})();
 
 // ===== Deshacer / Limpiar (Batch) =====
 function pushUndoNorm(){
