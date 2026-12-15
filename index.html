@@ -1973,12 +1973,14 @@ function pushUndoNorm(){
 // con aviso— para poder verlo en el mapa y corregir la dirección con el ✏️.
 function crearMarcadorNorm(row, coord, com, texto, grande){
   let m;
+  // Botón del popup: abre el mismo modal de corrección que el ✏️ de la tabla.
+  const btnEditar = '<button onclick="map.closePopup();abrirModalNorm('+row._idx+')" style="margin-top:8px;width:100%;background:var(--accent2);border:none;border-radius:6px;color:#fff;font-size:11px;font-weight:700;padding:6px 10px;cursor:pointer">✏️ Corregir dirección</button>';
   if (com) {
     m = L.circleMarker([coord.lat, coord.lng], {radius: grande?6:5, fillColor: COLORS[com]||'#fff', color:'#fff', weight: grande?1.5:1.2, fillOpacity: grande?.9:.85}).addTo(map);
-    m.bindPopup('<div class="popup-title">C'+com+'</div><div class="popup-sub">'+escHtml(texto||'')+'</div>');
+    m.bindPopup('<div class="popup-title">C'+com+'</div><div class="popup-sub">'+escHtml(texto||'')+'</div>'+btnEditar);
   } else {
     m = L.circleMarker([coord.lat, coord.lng], {radius:8, fillColor:'#ff3b30', color:'#fff', weight:2.5, fillOpacity:.95}).addTo(map);
-    m.bindPopup('<div class="popup-title" style="color:#ff3b30">⚠ Fuera de CABA</div><div class="popup-sub">'+escHtml(texto||'')+'</div><div class="popup-sub" style="margin-top:4px">Corregila con el ✏️ de la tabla.</div>');
+    m.bindPopup('<div class="popup-title" style="color:#ff3b30">⚠ Fuera de CABA</div><div class="popup-sub">'+escHtml(texto||'')+'</div>'+btnEditar);
     m.bringToFront();
   }
   markers.push(m);
