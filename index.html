@@ -265,6 +265,7 @@ tbody tr:hover { background: rgba(255,255,255,.03); }
           <option value="todos">Todos</option>
           <option value="ok">✅ Geocodificados</option>
           <option value="fail">❌ Sin resultado</option>
+          <option value="fuera">⚠ Fuera de CABA</option>
         </select>
       </div>
       <div class="table-wrap">
@@ -1966,16 +1967,31 @@ function pushUndoNorm(){
   const b=document.getElementById('btnUndoNorm'); if(b) b.disabled=false;
 }
 
+// Dibuja el marcador de una fila del Batch y lo guarda en row._marker. Dentro de CABA va
+// con el color de su comuna. Si la dirección geocodificó pero el punto no cae en ninguna
+// comuna (ej. una calle homónima en otra ciudad), igual se dibuja —en rojo, más grande y
+// con aviso— para poder verlo en el mapa y corregir la dirección con el ✏️.
+function crearMarcadorNorm(row, coord, com, texto, grande){
+  let m;
+  if (com) {
+    m = L.circleMarker([coord.lat, coord.lng], {radius: grande?6:5, fillColor: COLORS[com]||'#fff', color:'#fff', weight: grande?1.5:1.2, fillOpacity: grande?.9:.85}).addTo(map);
+    m.bindPopup('<div class="popup-title">C'+com+'</div><div class="popup-sub">'+escHtml(texto||'')+'</div>');
+  } else {
+    m = L.circleMarker([coord.lat, coord.lng], {radius:8, fillColor:'#ff3b30', color:'#fff', weight:2.5, fillOpacity:.95}).addTo(map);
+    m.bindPopup('<div class="popup-title" style="color:#ff3b30">⚠ Fuera de CABA</div><div class="popup-sub">'+escHtml(texto||'')+'</div><div class="popup-sub" style="margin-top:4px">Corregila con el ✏️ de la tabla.</div>');
+    m.bringToFront();
+  }
+  markers.push(m);
+  row._marker = m;
+}
+
 // Redibuja los marcadores del mapa a partir de normData (usado tanto tras procesar
 // como al deshacer, para no depender de referencias de marcador de un estado viejo).
 function redrawNormMarkers(){
   markers.forEach(m=>map.removeLayer(m)); markers=[];
   normData.forEach(row=>{
-    if(row._estado==='ok' && row._coord && row._comuna){
-      const m=L.circleMarker([row._coord.lat,row._coord.lng],{radius:5,fillColor:COLORS[row._comuna]||'#fff',color:'#fff',weight:1.2,fillOpacity:.85}).addTo(map);
-      m.bindPopup('<div class="popup-title">C'+row._comuna+'</div><div class="popup-sub">'+escHtml(row._normalizada||'')+'</div>');
-      markers.push(m);
-      row._marker=m;
+    if(row._estado==='ok' && row._coord){
+      crearMarcadorNorm(row, row._coord, row._comuna, row._normalizada, false);
     }
   });
 }
@@ -2076,12 +2092,7 @@ async function iniciarNormalizacion() {
       row._barrio = getBarrioLocalBatch(coord.lat, coord.lng);
       row._claveVereda = getClaveVeredaCercana(coord.lat, coord.lng, toleranciaVereda);
       if (row._marker) { map.removeLayer(row._marker); row._marker = null; }
-      if (com) {
-        const m = L.circleMarker([coord.lat, coord.lng], {radius:5,fillColor:COLORS[com]||'#fff',color:'#fff',weight:1.2,fillOpacity:.85}).addTo(map);
-        m.bindPopup('<div class="popup-title">C'+com+'</div><div class="popup-sub">'+escHtml(row._normalizada||dir)+'</div>');
-        markers.push(m);
-        row._marker = m;
-      }
+      crearMarcadorNorm(row, coord, com, row._normalizada||dir, false);
     } else {
       if (row._marker) { map.removeLayer(row._marker); row._marker = null; }
       row._estado = 'fail';
@@ -2173,12 +2184,16 @@ async function iniciarNormalizacion() {
   renderNormTable();
   const ok = normData.filter(r=>r._estado==='ok').length;
   const fail = normData.filter(r=>r._estado==='fail').length;
-  document.getElementById('normStatusMsg').textContent = '✅ Listo. '+ok+' geocodificados, '+fail+' sin resultado.';
+  const fuera = normData.filter(r=>r._estado==='ok' && !r._comuna).length;
+  document.getElementById('normStatusMsg').textContent = '✅ Listo. '+ok+' geocodificados, '+fail+' sin resultado.'
+    + (fuera ? ' ⚠ '+fuera+' fuera de CABA (en rojo en el mapa).' : '');
   document.getElementById('btnDlNorm').style.display = 'block';
   document.getElementById('btnDlNormXlsx').style.display = 'block';
   document.getElementById('btnDlNormKml').style.display = 'block';
   document.getElementById('btnNorm').disabled = false;
-  map.setView([-34.615,-58.44],12);
+  // Si hay puntos fuera de CABA, se encuadra el mapa para que entren todos y se vean.
+  if (fuera && markers.length) map.fitBounds(L.featureGroup(markers).getBounds().pad(0.1));
+  else map.setView([-34.615,-58.44],12);
 }
 
 function renderNormTable() {
@@ -2188,6 +2203,7 @@ function renderNormTable() {
     if (r._estado === 'pendiente') return false;
     if (filtro === 'ok') return r._estado === 'ok';
     if (filtro === 'fail') return r._estado === 'fail';
+    if (filtro === 'fuera') return r._estado === 'ok' && !r._comuna;
     return true;
   });
   document.getElementById('normTable').style.display = toShow.length ? 'table' : 'none';
@@ -2197,7 +2213,8 @@ function renderNormTable() {
     const dir = escHtml(row._original || String(row[colDir]||''));
     const norm = row._normalizada ? '<span style="color:var(--accent);font-size:10px">'+escHtml(row._normalizada)+'</span>' : '<span style="color:var(--muted)">—</span>';
     const pt = row._point ? '<span style="font-family:monospace;font-size:9px;color:var(--muted)">'+escHtml(row._point)+'</span>' : '<span style="color:var(--muted)">—</span>';
-    const com = row._comuna ? '<span class="cb" style="background:'+(COLORS[row._comuna]||'#666')+';color:#000">'+row._comuna+'</span>' : '<span style="color:var(--muted)">—</span>';
+    const com = row._comuna ? '<span class="cb" style="background:'+(COLORS[row._comuna]||'#666')+';color:#000">'+row._comuna+'</span>'
+      : (row._estado === 'ok' ? '<span style="color:#ff3b30;font-size:10px;font-weight:700">⚠ Fuera de CABA</span>' : '<span style="color:var(--muted)">—</span>');
     const bar = row._barrio ? '<span style="font-size:10px">'+escHtml(row._barrio)+'</span>' : '<span style="color:var(--muted)">—</span>';
     const cv = row._claveVereda ? '<span style="font-family:monospace;font-size:9px;color:var(--muted)">'+escHtml(row._claveVereda)+'</span>' : '<span style="color:var(--muted)">—</span>';
     const editBtn = '<button onclick="abrirModalNorm('+row._idx+')" title="Editar dirección" style="background:var(--accent2);border:none;border-radius:5px;color:#fff;font-size:10px;font-weight:700;padding:2px 7px;cursor:pointer">✏️</button>';
@@ -2306,12 +2323,7 @@ async function confirmarCorreccion() {
     const toleranciaVereda = parseFloat(document.getElementById('normToleranciaVereda').value) || 10;
     row._claveVereda = getClaveVeredaCercana(result.coord.lat, result.coord.lng, toleranciaVereda);
     if (row._marker) { map.removeLayer(row._marker); row._marker = null; }
-    if (com) {
-      const m = L.circleMarker([result.coord.lat, result.coord.lng],{radius:6,fillColor:COLORS[com]||'#fff',color:'#fff',weight:1.5,fillOpacity:.9}).addTo(map);
-      m.bindPopup('<div class="popup-title">C'+com+'</div><div class="popup-sub">'+escHtml(row._normalizada||newDir)+'</div>');
-      markers.push(m);
-      row._marker = m;
-    }
+    crearMarcadorNorm(row, result.coord, com, row._normalizada||newDir, true);
     updateNormStats(); renderNormTable();
     document.getElementById('btnDlNorm').style.display = 'block';
     document.getElementById('btnDlNormXlsx').style.display = 'block';
